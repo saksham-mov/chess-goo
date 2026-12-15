@@ -1,0 +1,6 @@
+{
+  "name": "pawnschess",
+  "description": "Big moves, friendly rivalries, and delightfully questionable gambits. Play chess with friends, take on bots, learn with Coach, and review every move with Stockfish on pawnschess by ThePawnStars.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
