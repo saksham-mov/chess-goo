@@ -20,13 +20,15 @@ export function ThemeToggleButton({
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       className={`inline-flex items-center justify-center gap-1.5 rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-        compact ? 'p-2' : 'px-3 py-2 text-xs font-medium'
-      } bg-white border-zinc-300 text-zinc-700 hover:border-[#F97316] hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#282832] dark:text-[#D4D4D8] dark:hover:text-white dark:hover:border-[#F97316]/60`}
+        compact
+          ? 'p-2 bg-muted/70 border-border text-foreground hover:border-primary/60 hover:text-primary'
+          : 'px-3 py-2 text-xs font-medium bg-card border-input text-foreground hover:border-primary hover:text-foreground'
+      }`}
     >
       {isDark ? (
-        <Sun className="w-3.5 h-3.5 text-[#FB923C]" />
+        <Sun className={`w-3.5 h-3.5 ${compact ? '' : 'text-primary'}`} />
       ) : (
-        <Moon className="w-3.5 h-3.5 text-[#EA580C]" />
+        <Moon className={`w-3.5 h-3.5 ${compact ? '' : 'text-primary'}`} />
       )}
       {!compact && <span>{isDark ? 'Light' : 'Dark'}</span>}
     </button>

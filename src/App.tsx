@@ -2,17 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
-  Bot,
-  Cpu,
   FlipVertical2,
-  GraduationCap,
-  Home,
-  LogIn,
-  LogOut,
   Palette,
-  Sliders,
-  Swords,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -26,6 +17,12 @@ import {
   parseMovesTextToHistory,
   uciMoveToSan,
 } from './chess/engine';
+import {
+  calculateEloUpdate,
+  replayRatingFromHistory,
+  type EloUpdateResult,
+  type PlayerRatingSummary,
+} from './chess/elo';
 import {
   classifyChessMove,
   computeReviewSummary,
@@ -44,6 +41,7 @@ import {
   type BotProfile,
   type CoachTier,
   type FirestoreChessGame,
+  type FriendChatMessage,
   type GameHistoryItem,
   type GameMode,
   type MoveRecord,
@@ -53,7 +51,7 @@ import {
   type ThemeMode,
   type UserProfile,
 } from './chess/types';
-import { BrandMark } from './components/BrandMark';
+import { AppRail, RAIL_ICON_BTN } from './components/AppRail';
 import { ChessBoard } from './components/ChessBoard';
 import { CoachSetupModal } from './components/CoachSetupModal';
 import { CustomChallengeModal } from './components/CustomChallengeModal';
@@ -62,13 +60,14 @@ import { FriendLobbyModal } from './components/FriendLobbyModal';
 import { GameOverModal } from './components/GameOverModal';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { PlayerBar } from './components/PlayerBar';
-import { ProfileDashboard } from './components/ProfileDashboard';
+import { HOME_SECTIONS, ProfileDashboard, type HomeView } from './components/ProfileDashboard';
 import { SidebarPanel } from './components/SidebarPanel';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
 import { auth, googleProvider } from './firebase/config';
 import {
   createFriendMatch,
   ensureUserProfile,
+  fetchUserRating,
   finishFriendMatch,
   joinFriendMatchByCode,
   loadRecentHistory,
@@ -77,6 +76,8 @@ import {
   recordProfileOutcome,
   saveGameHistory,
   saveOnboardingProfile,
+  sendFriendChatMessage,
+  subscribeToFriendChat,
   subscribeToFriendMatch,
   subscribeToUserGames,
   updateUserAvatar,
@@ -84,6 +85,7 @@ import {
 
 const ONBOARDING_STORAGE_KEY = 'pawnschess_onboarding_v1';
 const GUEST_HISTORY_KEY = 'pawnschess_guest_history_v1';
+const GUEST_STATS_KEY = 'pawnschess_guest_stats_v1';
 const THEME_STORAGE_KEY = 'pawnschess_theme_v1';
 const AVATAR_STORAGE_KEY = 'pawnschess_avatar_v1';
 const COACH_VOICE_STORAGE_KEY = 'pawnschess_coach_voice_v1';
@@ -138,6 +140,37 @@ function readGuestHistory(): GameHistoryItem[] {
   }
 }
 
+function readGuestStats(
+  experienceLevel: OnboardingAnswers['experienceLevel'],
+  guestHistory: GameHistoryItem[],
+): PlayerRatingSummary {
+  const baseRating = calibrationRatingForExperience(experienceLevel);
+  try {
+    const raw = localStorage.getItem(GUEST_STATS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PlayerRatingSummary>;
+      if (typeof parsed.rating === 'number' && Number.isFinite(parsed.rating)) {
+        return {
+          rating: parsed.rating,
+          gamesPlayed: parsed.gamesPlayed ?? 0,
+          wins: parsed.wins ?? 0,
+          losses: parsed.losses ?? 0,
+          draws: parsed.draws ?? 0,
+        };
+      }
+    }
+  } catch {
+    // Fall back to history replay
+  }
+  const replayed = replayRatingFromHistory(baseRating, guestHistory);
+  try {
+    localStorage.setItem(GUEST_STATS_KEY, JSON.stringify(replayed));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return replayed;
+}
+
 function getInitialQueryFlags() {
   if (typeof window === 'undefined') {
     return { autostart: false, roomCode: null as string | null, modeParam: null as GameMode | null };
@@ -182,6 +215,14 @@ export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredTheme());
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(() => readStoredAvatar());
   const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [homeView, setHomeView] = useState<HomeView>('play');
+  const goHome = (view: HomeView) => {
+    stockfishClient.stopSearch();
+    coachVoice.cancel();
+    setShowThemeMenu(false);
+    setHomeView(view);
+    setAppView('dashboard');
+  };
   const [muted, setMuted] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [customChallengeOpen, setCustomChallengeOpen] = useState(false);
@@ -269,6 +310,13 @@ export default function App() {
     initialFlags.roomCode,
   );
   const [friendGame, setFriendGame] = useState<FirestoreChessGame | null>(null);
+  const [friendMessages, setFriendMessages] = useState<FriendChatMessage[]>([]);
+  const [sidebarTab, setSidebarTab] = useState<'moves' | 'chat'>('moves');
+  const [seenIncomingChatCount, setSeenIncomingChatCount] = useState(0);
+  const [guestStats, setGuestStats] = useState<PlayerRatingSummary>(() =>
+    readGuestStats(initialOnboarding?.experienceLevel || 'casual', readGuestHistory()),
+  );
+  const [lastRatingUpdate, setLastRatingUpdate] = useState<EloUpdateResult | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [friendClockNow, setFriendClockNow] = useState(() => Date.now());
   const recordedGamesRef = useRef(new Set<string>());
@@ -477,8 +525,15 @@ export default function App() {
           recordedGamesRef.current.add(recordKey);
           const result: 'win' | 'loss' | 'draw' =
             g.winner === 'draw' ? 'draw' : g.winner === myColor ? 'win' : 'loss';
+          const oppUid = myColor === 'w' ? g.blackId : g.whiteId;
           const oppName = myColor === 'w' ? g.blackName || 'Friend' : g.whiteName || 'Friend';
-          recordProfileOutcome(user, result).catch(() => {});
+          void (async () => {
+            const oppRating = oppUid ? (await fetchUserRating(oppUid)) ?? 1200 : 1200;
+            const elo = await recordProfileOutcome(user, result, oppRating);
+            setLastRatingUpdate(elo);
+            const updatedProfile = await ensureUserProfile(user);
+            setProfile(updatedProfile);
+          })().catch(() => {});
           saveGameHistory(user, {
             mode: 'friend',
             opponentName: oppName,
@@ -502,6 +557,35 @@ export default function App() {
     return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, user, activeFriendCode, mode]);
+
+  // --- Subscribe to Live Friend Match Chat ---
+  useEffect(() => {
+    if (!authReady || !user || !activeFriendCode || mode !== 'friend') {
+      setFriendMessages([]);
+      setSeenIncomingChatCount(0);
+      setSidebarTab('moves');
+      return;
+    }
+    return subscribeToFriendChat(activeFriendCode, (messages) => {
+      setFriendMessages(messages);
+    });
+  }, [authReady, user, activeFriendCode, mode]);
+
+  const incomingFriendMessageCount = useMemo(() => {
+    if (!user) return 0;
+    return friendMessages.filter((m) => m.senderId !== user.uid).length;
+  }, [friendMessages, user]);
+
+  useEffect(() => {
+    if (sidebarTab === 'chat') {
+      setSeenIncomingChatCount(incomingFriendMessageCount);
+    }
+  }, [sidebarTab, incomingFriendMessageCount]);
+
+  const unreadFriendChatCount =
+    sidebarTab === 'chat'
+      ? 0
+      : Math.max(0, incomingFriendMessageCount - seenIncomingChatCount);
 
   // --- Derived Displayed Board Position ---
   const displayedFen =
@@ -663,6 +747,7 @@ export default function App() {
       setCurrentFen(latestFen);
       setCurrentPgn('');
       setGameOutcome({ winner: '', reason: '' });
+      setLastRatingUpdate(null);
       setShowGameOverModal(false);
       setAppView('playing');
 
@@ -727,16 +812,49 @@ export default function App() {
       };
 
       if (user) {
-        recordProfileOutcome(user, result)
-          .then(() => ensureUserProfile(user).then(setProfile))
-          .catch(() => {});
+        if (isEngineOpponent) {
+          const opponentRating =
+            mode === 'coach' ? selectedCoachTier.rating : selectedBot.rating;
+          recordProfileOutcome(user, result, opponentRating)
+            .then((elo) => {
+              setLastRatingUpdate(elo);
+              return ensureUserProfile(user).then(setProfile);
+            })
+            .catch(() => {});
+        }
         saveGameHistory(user, newItem)
           .then(() => loadRecentHistory(user.uid).then(setRecentHistory))
           .catch(() => {});
       } else {
-        const updated = [newItem, ...readGuestHistory()].slice(0, 15);
-        localStorage.setItem(GUEST_HISTORY_KEY, JSON.stringify(updated));
-        setRecentHistory(updated);
+        const updatedHistory = [newItem, ...readGuestHistory()].slice(0, 15);
+        localStorage.setItem(GUEST_HISTORY_KEY, JSON.stringify(updatedHistory));
+        setRecentHistory(updatedHistory);
+        if (isEngineOpponent) {
+          const opponentRating =
+            mode === 'coach' ? selectedCoachTier.rating : selectedBot.rating;
+          setGuestStats((prev) => {
+            const elo = calculateEloUpdate({
+              playerRating: prev.rating,
+              opponentRating,
+              outcome: result,
+              gamesPlayed: prev.gamesPlayed,
+            });
+            const nextStats: PlayerRatingSummary = {
+              rating: elo.newRating,
+              gamesPlayed: prev.gamesPlayed + 1,
+              wins: prev.wins + (result === 'win' ? 1 : 0),
+              losses: prev.losses + (result === 'loss' ? 1 : 0),
+              draws: prev.draws + (result === 'draw' ? 1 : 0),
+            };
+            try {
+              localStorage.setItem(GUEST_STATS_KEY, JSON.stringify(nextStats));
+            } catch {
+              // Ignore storage quota errors
+            }
+            setLastRatingUpdate(elo);
+            return nextStats;
+          });
+        }
       }
     },
     [user, mode, playerSide, selectedBot, selectedCoachTier],
@@ -944,83 +1062,94 @@ export default function App() {
             setMoves((prev) =>
               prev.map((mv) => (mv.ply === pending.ply ? { ...mv, review } : mv)),
             );
+            setCoachEvaluating(false);
 
-            // Ask Gemini Coach persona grounded strictly in Stockfish data
-            let spokenNote = review.coachNote;
-            let mood: CoachMood = ['brilliant', 'great', 'best', 'excellent'].includes(
+            // Fetch humorous spoken Coach commentary asynchronously without blocking Coach's chess move or clock
+            const initialSpokenNote = review.coachNote;
+            const initialMood: CoachMood = ['brilliant', 'great', 'best', 'excellent'].includes(
               review.classification,
             )
               ? 'encouragement'
               : ['inaccuracy', 'mistake', 'blunder'].includes(review.classification)
                 ? 'explanation'
                 : 'default';
+            const coachPayload = {
+              fen: pending.afterFen,
+              playerColor: pending.moverColor,
+              lastMoveSan: pending.playedSan,
+              lastMoveUci: pending.playedUci,
+              classification: review.classification,
+              evalBeforeCp: beforeEval.whiteCp,
+              evalAfterCp: afterEval.whiteCp,
+              bestMoveSan,
+              bestMoveUci: beforeEval.bestMoveUci,
+              topMoves: bestMoveSan
+                ? [
+                    {
+                      sanLine: [bestMoveSan],
+                      uci: beforeEval.bestMoveUci,
+                      scoreDisplay: `${(afterEval.whiteCp / 100).toFixed(2)}`,
+                    },
+                  ]
+                : [],
+              memory: {
+                playerLevel: selectedCoachTier.id,
+                recurringMistakes: coachMemoryRef.current.recurringMistakes,
+                recentExplanations: coachMemoryRef.current.recentExplanations,
+              },
+            };
 
-            try {
-              const resp = await fetch('/api/coach', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  fen: pending.afterFen,
-                  playerColor: pending.moverColor,
-                  lastMoveSan: pending.playedSan,
-                  lastMoveUci: pending.playedUci,
-                  classification: review.classification,
-                  evalBeforeCp: beforeEval.whiteCp,
-                  evalAfterCp: afterEval.whiteCp,
-                  bestMoveSan,
-                  bestMoveUci: beforeEval.bestMoveUci,
-                  topMoves: bestMoveSan
-                    ? [
-                        {
-                          sanLine: [bestMoveSan],
-                          uci: beforeEval.bestMoveUci,
-                          scoreDisplay: `${(afterEval.whiteCp / 100).toFixed(2)}`,
-                        },
-                      ]
-                    : [],
-                  memory: {
-                    playerLevel: selectedCoachTier.id,
-                    recurringMistakes: coachMemoryRef.current.recurringMistakes,
-                    recentExplanations: coachMemoryRef.current.recentExplanations,
-                  },
-                }),
-              });
-              if (resp.ok) {
-                const coachData = (await resp.json()) as {
-                  text?: string;
-                  mood?: CoachMood;
-                };
-                if (coachData.text && coachData.text.trim()) {
-                  spokenNote = coachData.text.trim();
-                  if (coachData.mood) mood = coachData.mood;
-                  coachMemoryRef.current.recentExplanations = [
-                    ...coachMemoryRef.current.recentExplanations.slice(-3),
-                    spokenNote,
-                  ];
-                  if (!cancelled && sessionId === gameSessionRef.current) {
-                    setMoves((prev) =>
-                      prev.map((mv) =>
-                        mv.ply === pending.ply
-                          ? { ...mv, review: { ...review, coachNote: spokenNote } }
-                          : mv,
-                      ),
-                    );
+            void (async () => {
+              let spokenNote = initialSpokenNote;
+              let mood = initialMood;
+              const coachAbort = new AbortController();
+              const coachTimer = setTimeout(() => coachAbort.abort(), 9000);
+              try {
+                const resp = await fetch('/api/coach', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(coachPayload),
+                  signal: coachAbort.signal,
+                });
+                if (resp.ok) {
+                  const coachData = (await resp.json()) as {
+                    text?: string;
+                    mood?: CoachMood;
+                  };
+                  if (coachData.text && coachData.text.trim()) {
+                    spokenNote = coachData.text.trim();
+                    if (coachData.mood) mood = coachData.mood;
+                    coachMemoryRef.current.recentExplanations = [
+                      ...coachMemoryRef.current.recentExplanations.slice(-3),
+                      spokenNote,
+                    ];
+                    if (!cancelled && sessionId === gameSessionRef.current) {
+                      setMoves((prev) =>
+                        prev.map((mv) =>
+                          mv.ply === pending.ply
+                            ? { ...mv, review: { ...review, coachNote: spokenNote } }
+                            : mv,
+                        ),
+                      );
+                    }
                   }
                 }
+              } catch {
+                // Keep Stockfish-grounded coachNote cleanly on timeout/error
+              } finally {
+                clearTimeout(coachTimer);
               }
-            } catch (err) {
-              console.warn('Gemini Coach request fell back to Stockfish summary:', err);
-            }
 
-            if (!cancelled && sessionId === gameSessionRef.current) {
-              void coachVoice.speak(
-                spokenNote,
-                coachVoiceEnabledRef.current,
-                mutedRef.current,
-                mood,
-                selectedCoachVoiceRef.current,
-              );
-            }
+              if (!cancelled && sessionId === gameSessionRef.current) {
+                void coachVoice.speak(
+                  spokenNote,
+                  coachVoiceEnabledRef.current,
+                  mutedRef.current,
+                  mood,
+                  selectedCoachVoiceRef.current,
+                );
+              }
+            })();
           } finally {
             if (sessionId === gameSessionRef.current) {
               setCoachEvaluating(false);
@@ -1390,9 +1519,13 @@ export default function App() {
     if (!user) return null;
     const game = await createFriendMatch(user, side, seconds, increment);
     setActiveFriendCode(game.code);
+    setFriendMessages([]);
+    setSeenIncomingChatCount(0);
+    setSidebarTab('moves');
     setMode('friend');
     setAppView('playing');
     setGameOutcome({ winner: '', reason: '' });
+    setLastRatingUpdate(null);
     setShowGameOverModal(false);
     return game;
   };
@@ -1402,9 +1535,13 @@ export default function App() {
     const res = await joinFriendMatchByCode(user, code);
     if (res.ok) {
       setActiveFriendCode(res.game.code);
+      setFriendMessages([]);
+      setSeenIncomingChatCount(0);
+      setSidebarTab('moves');
       setMode('friend');
       setAppView('playing');
       setGameOutcome({ winner: '', reason: '' });
+      setLastRatingUpdate(null);
       setShowGameOverModal(false);
     }
     return res;
@@ -1412,7 +1549,11 @@ export default function App() {
 
   const handleOpenFriendMatch = (game: FirestoreChessGame) => {
     setActiveFriendCode(game.code);
+    setFriendMessages([]);
+    setSeenIncomingChatCount(0);
+    setSidebarTab('moves');
     setMode('friend');
+    setLastRatingUpdate(null);
     setGameOutcome(
       game.status === 'finished'
         ? { winner: game.winner, reason: game.resultReason }
@@ -1464,6 +1605,8 @@ export default function App() {
       if (res?.bestMoveUci) {
         const bestSan = uciMoveToSan(currentFen, res.bestMoveUci) || res.bestMoveUci;
         let hintCopy = `Consider ${bestSan}. It keeps your pieces coordinated and solves the main threat.`;
+        const hintAbort = new AbortController();
+        const hintTimer = setTimeout(() => hintAbort.abort(), 9000);
         try {
           const resp = await fetch('/api/coach', {
             method: 'POST',
@@ -1482,13 +1625,16 @@ export default function App() {
                 recentExplanations: coachMemoryRef.current.recentExplanations,
               },
             }),
+            signal: hintAbort.signal,
           });
           if (resp.ok) {
             const data = (await resp.json()) as { text?: string };
             if (data.text?.trim()) hintCopy = data.text.trim();
           }
         } catch {
-          // Keep grounded Stockfish hint if network hiccups
+          // Keep grounded Stockfish hint if network hiccups or times out
+        } finally {
+          clearTimeout(hintTimer);
         }
         setCoachHintUci(res.bestMoveUci);
         setCoachHintMessage(hintCopy);
@@ -1543,46 +1689,56 @@ export default function App() {
           : undefined;
         const lastMove = moves[moves.length - 1];
 
-        const resp = await fetch('/api/coach', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fen: currentFen,
-            playerColor: playerSide,
-            lastMoveSan: lastMove?.san,
-            lastMoveUci: lastMove?.uci,
-            bestMoveSan: bestSan,
-            bestMoveUci: evalRes?.bestMoveUci,
-            evalAfterCp: evalWhiteCp,
-            topMoves: bestSan && evalRes?.bestMoveUci ? [{ sanLine: [bestSan], uci: evalRes.bestMoveUci }] : [],
-            question: outcome.text,
-            memory: {
-              playerLevel: selectedCoachTier.id,
-              recurringMistakes: coachMemoryRef.current.recurringMistakes,
-              recentExplanations: coachMemoryRef.current.recentExplanations,
-            },
-          }),
-        });
+        const askAbort = new AbortController();
+        const askTimer = setTimeout(() => askAbort.abort(), 9000);
+        try {
+          const resp = await fetch('/api/coach', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fen: currentFen,
+              playerColor: playerSide,
+              lastMoveSan: lastMove?.san,
+              lastMoveUci: lastMove?.uci,
+              bestMoveSan: bestSan,
+              bestMoveUci: evalRes?.bestMoveUci,
+              evalAfterCp: evalWhiteCp,
+              topMoves: bestSan && evalRes?.bestMoveUci ? [{ sanLine: [bestSan], uci: evalRes.bestMoveUci }] : [],
+              question: outcome.text,
+              memory: {
+                playerLevel: selectedCoachTier.id,
+                recurringMistakes: coachMemoryRef.current.recurringMistakes,
+                recentExplanations: coachMemoryRef.current.recentExplanations,
+              },
+            }),
+            signal: askAbort.signal,
+          });
 
-        if (resp.ok) {
-          const data = (await resp.json()) as { text?: string; mood?: CoachMood };
-          if (data.text?.trim()) {
-            const reply = data.text.trim();
-            coachMemoryRef.current.recentExplanations = [
-              ...coachMemoryRef.current.recentExplanations.slice(-3),
-              reply,
-            ];
-            setCoachHintMessage(reply);
-            void coachVoice.speak(
-              reply,
-              coachVoiceEnabled,
-              muted,
-              data.mood || 'explanation',
-              selectedCoachVoice,
-            );
+          if (resp.ok) {
+            const data = (await resp.json()) as { text?: string; mood?: CoachMood };
+            if (data.text?.trim()) {
+              const reply = data.text.trim();
+              coachMemoryRef.current.recentExplanations = [
+                ...coachMemoryRef.current.recentExplanations.slice(-3),
+                reply,
+              ];
+              setCoachHintMessage(reply);
+              void coachVoice.speak(
+                reply,
+                coachVoiceEnabled,
+                muted,
+                data.mood || 'explanation',
+                selectedCoachVoice,
+              );
+            }
+          } else {
+            const fallback = bestSan
+              ? `Stockfish likes ${bestSan} here—keep your pieces active and watch the center.`
+              : 'Give me one second to recheck that position with the engine.';
+            setCoachHintMessage(fallback);
           }
-        } else {
-          setCoachHintMessage('Give me one second to recheck that position with the engine.');
+        } finally {
+          clearTimeout(askTimer);
         }
       } catch (err) {
         console.error('Coach question failed:', err);
@@ -1775,9 +1931,7 @@ export default function App() {
           ? whiteTimeMs
           : blackTimeMs;
 
-    const localRating =
-      profile?.rating ??
-      (onboarding ? calibrationRatingForExperience(onboarding.experienceLevel) : 1100);
+    const localRating = profile?.rating ?? guestStats.rating;
 
     return {
       name: isWhite ? whiteName : blackName,
@@ -1869,11 +2023,11 @@ export default function App() {
               uid: 'guest',
               displayName: activeOnboarding.username,
               photoURL: selectedAvatarId,
-              rating: calibrationRatingForExperience(activeOnboarding.experienceLevel),
-              gamesPlayed: recentHistory.length,
-              wins: recentHistory.filter((h) => h.result === 'win').length,
-              losses: recentHistory.filter((h) => h.result === 'loss').length,
-              draws: recentHistory.filter((h) => h.result === 'draw').length,
+              rating: guestStats.rating,
+              gamesPlayed: guestStats.gamesPlayed,
+              wins: guestStats.wins,
+              losses: guestStats.losses,
+              draws: guestStats.draws,
               experienceLevel: activeOnboarding.experienceLevel,
               favoriteStyle: activeOnboarding.favoriteStyle,
               preferredPace: activeOnboarding.preferredPace,
@@ -1906,6 +2060,9 @@ export default function App() {
           recentHistory={recentHistory}
           onOpenFriendMatch={handleOpenFriendMatch}
           onLoadHistoryGame={handleLoadHistoryGame}
+          view={homeView}
+          onViewChange={setHomeView}
+          boardThemeId={boardThemeId}
         />
 
         <CoachSetupModal
@@ -1971,209 +2128,48 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] dark:bg-[#0B0B0D] text-zinc-900 dark:text-[#F5F5F7] flex flex-col lg:flex-row transition-colors">
-      {/* Compact Chess.com-style Left Rail (desktop) / Two-Row Compact Header (mobile) */}
-      <aside className="lg:w-56 bg-white dark:bg-[#111115] border-b lg:border-b-0 lg:border-r border-zinc-200 dark:border-[#22222A] px-3 sm:px-4 py-2.5 lg:py-5 flex flex-col lg:justify-between gap-2.5 lg:gap-4 shrink-0">
-        <div className="flex items-center justify-between lg:flex-col lg:items-stretch gap-3 lg:gap-6">
-          <button
-            type="button"
-            onClick={() => {
-              stockfishClient.stopSearch();
-              setAppView('dashboard');
-            }}
-            className="text-left cursor-pointer focus:outline-none shrink-0"
-            aria-label="Back to pawnschess dashboard"
-          >
-            <BrandMark compact />
-          </button>
-
-          {/* Desktop Navigation */}
-          <nav className="hidden lg:flex flex-col items-stretch gap-1">
-            {(
-              [
-                { id: 'ai', label: 'Bots & AI', icon: Bot },
-                { id: 'coach', label: 'Play Coach', icon: GraduationCap },
-                { id: 'friend', label: 'Friends', icon: Users },
-                { id: 'analysis', label: 'Analysis Lab', icon: Cpu },
-                { id: 'local', label: 'Pass & Play', icon: Swords },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = mode === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (item.id === 'friend') {
-                      setFriendsModalOpen(true);
-                    } else if (item.id === 'coach') {
-                      setCoachSetupOpen(true);
-                    } else {
-                      resetLocalOrAiGame(item.id);
-                    }
-                  }}
-                  className={`inline-flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-[#F97316]/15 text-[#EA580C] dark:text-[#FB923C] border border-[#F97316]/40'
-                      : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 dark:text-[#A1A1AA] dark:hover:text-white dark:hover:bg-[#191920] border border-transparent'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-
+    <div className="min-h-screen text-foreground flex flex-col lg:flex-row transition-colors">
+      <AppRail
+        hideNavOnMobile
+        onHome={() => goHome('play')}
+        items={HOME_SECTIONS.map((s) => ({
+          ...s,
+          active: s.id === 'play',
+          onClick: () => goHome(s.id),
+        }))}
+        tools={
+          <>
             <button
               type="button"
-              onClick={() => setCustomChallengeOpen(true)}
-              className="inline-flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 dark:text-[#A1A1AA] dark:hover:text-white dark:hover:bg-[#191920] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Sliders className="w-4 h-4 shrink-0 text-[#F97316]" />
-              <span>Custom Match</span>
-            </button>
-          </nav>
-
-          {/* Mobile Compact Utility Icons */}
-          <div className="flex lg:hidden items-center gap-1.5 relative">
-            <ThemeToggleButton themeMode={themeMode} onToggle={toggleThemeMode} compact />
-            <button
-              type="button"
-              aria-label="Custom Match"
-              onClick={() => setCustomChallengeOpen(true)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-[#F97316] hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#FB923C] dark:hover:text-white cursor-pointer"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Flip Board mobile"
+              aria-label="Flip board"
+              title="Flip board (F)"
               onClick={() => setFlipped((f) => !f)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white cursor-pointer"
+              className={RAIL_ICON_BTN}
             >
               <FlipVertical2 className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              aria-label={muted ? 'Unmute Sound mobile' : 'Mute Sound mobile'}
+              aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+              title={muted ? 'Unmute sound' : 'Mute sound'}
               onClick={() => setMuted((m) => !m)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white cursor-pointer"
+              className={RAIL_ICON_BTN}
             >
               {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
-            <button
-              type="button"
-              aria-label="Change board theme mobile"
-              onClick={() => setShowThemeMenu((v) => !v)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white cursor-pointer"
-            >
-              <Palette className="w-3.5 h-3.5" />
-            </button>
-            {showThemeMenu && (
-              <div className="absolute right-0 top-full mt-2 w-44 bg-white dark:bg-[#17171D] border border-zinc-200 dark:border-[#2C2C36] rounded-xl p-1.5 shadow-2xl z-30">
-                {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
-                  const t = BOARD_THEMES[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => {
-                        setBoardThemeId(id);
-                        setShowThemeMenu(false);
-                      }}
-                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left cursor-pointer ${
-                        id === boardThemeId
-                          ? 'bg-zinc-100 text-zinc-950 font-semibold dark:bg-[#262630] dark:text-white'
-                          : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50 dark:text-[#A1A1AA] dark:hover:text-white dark:hover:bg-[#1E1E26]'
-                      }`}
-                    >
-                      <span
-                        className="w-3 h-3 rounded-xs border border-black/40 shrink-0"
-                        style={{ backgroundColor: t.darkSquare }}
-                      />
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile 5-Column Mode Bar */}
-        <nav className="grid grid-cols-5 gap-1 lg:hidden">
-          {(
-            [
-              { id: 'ai', label: 'Bots' },
-              { id: 'coach', label: 'Coach' },
-              { id: 'friend', label: 'Friends' },
-              { id: 'analysis', label: 'Analysis' },
-              { id: 'local', label: 'Local' },
-            ] as const
-          ).map((item) => {
-            const active = mode === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.id === 'friend') {
-                    setFriendsModalOpen(true);
-                  } else if (item.id === 'coach') {
-                    setCoachSetupOpen(true);
-                  } else {
-                    resetLocalOrAiGame(item.id);
-                  }
-                }}
-                className={`py-1.5 px-1 rounded-lg text-xs font-medium text-center transition-colors whitespace-nowrap truncate cursor-pointer ${
-                  active
-                    ? 'bg-[#F97316]/15 text-[#EA580C] dark:text-[#FB923C] border border-[#F97316]/40'
-                    : 'bg-zinc-100 text-zinc-600 border border-zinc-200 dark:bg-[#17171D] dark:text-[#A1A1AA] dark:border-[#24242C]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Desktop Utility Controls & Profile */}
-        <div className="hidden lg:flex flex-col items-stretch gap-2">
-          <ThemeToggleButton themeMode={themeMode} onToggle={toggleThemeMode} />
-
-          <div className="relative flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Flip Board"
-              title="Flip Board (F)"
-              onClick={() => setFlipped((f) => !f)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-zinc-100 border border-zinc-200 text-xs text-zinc-700 hover:text-zinc-950 hover:border-[#F97316]/50 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FlipVertical2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Flip Board</span>
-            </button>
-
-            <button
-              type="button"
-              aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
-              onClick={() => setMuted((m) => !m)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-[#F97316]/50 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white cursor-pointer"
-            >
-              {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-
             <button
               type="button"
               aria-label="Change board theme"
+              title="Board theme"
+              aria-expanded={showThemeMenu}
               onClick={() => setShowThemeMenu((v) => !v)}
-              className="p-2 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-[#F97316]/50 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#D4D4D8] dark:hover:text-white cursor-pointer"
+              className={RAIL_ICON_BTN}
             >
               <Palette className="w-3.5 h-3.5" />
             </button>
-
+            <ThemeToggleButton themeMode={themeMode} onToggle={toggleThemeMode} compact />
             {showThemeMenu && (
-              <div className="absolute left-0 bottom-full mb-2 w-44 bg-white dark:bg-[#17171D] border border-zinc-200 dark:border-[#2C2C36] rounded-xl p-1.5 shadow-2xl z-30">
+              <div className="absolute right-0 top-full mt-2 lg:right-auto lg:left-0 lg:top-auto lg:mt-0 lg:bottom-full lg:mb-2 w-44 glass-solid border rounded-xl p-1.5 shadow-2xl z-40">
                 {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
                   const t = BOARD_THEMES[id];
                   return (
@@ -2186,12 +2182,12 @@ export default function App() {
                       }}
                       className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left cursor-pointer ${
                         id === boardThemeId
-                          ? 'bg-zinc-100 text-zinc-950 font-semibold dark:bg-[#262630] dark:text-white'
-                          : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50 dark:text-[#A1A1AA] dark:hover:text-white dark:hover:bg-[#1E1E26]'
+                          ? 'bg-muted text-foreground font-semibold'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
                       }`}
                     >
                       <span
-                        className="w-3 h-3 rounded-xs border border-black/40 shrink-0"
+                        className="w-3 h-3 rounded-xs border border-foreground/40 shrink-0"
                         style={{ backgroundColor: t.darkSquare }}
                       />
                       {t.name}
@@ -2200,59 +2196,30 @@ export default function App() {
                 })}
               </div>
             )}
-          </div>
-
-          {user ? (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-zinc-100 border border-zinc-200 dark:bg-[#16161B] dark:border-[#24242C]">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
-                  {resolvedPlayerName}
-                </div>
-                <div className="text-[11px] font-mono text-[#EA580C] dark:text-[#FB923C] tabular-nums">
-                  {profile?.rating ?? 1200} Elo
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Sign out"
-                onClick={handleSignOut}
-                className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200 dark:text-[#8E8E98] dark:hover:text-white dark:hover:bg-[#22222A] cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setFriendsModalOpen(true)}
-              className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-zinc-100 border border-zinc-200 text-xs font-medium text-zinc-900 hover:border-[#F97316]/60 dark:bg-[#1A1A22] dark:border-[#2B2B35] dark:text-white cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5 text-[#F97316]" />
-              Sign In
-            </button>
-          )}
-
+          </>
+        }
+        account={
           <button
             type="button"
-            aria-label="Return to Profile Dashboard"
-            onClick={() => {
-              stockfishClient.stopSearch();
-              setAppView('dashboard');
-            }}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-zinc-500 hover:text-zinc-950 dark:text-[#71717A] dark:hover:text-white cursor-pointer"
+            onClick={() => goHome('profile')}
+            className="hidden lg:flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-muted/70 border border-border text-left hover:border-primary/60 cursor-pointer"
           >
-            <Home className="w-3.5 h-3.5" />
-            Dashboard
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold truncate">{resolvedPlayerName}</span>
+              <span className="block text-[11px] font-mono text-primary tabular-nums">
+                {user ? `${profile?.rating ?? 1200} Elo` : `${guestStats.rating} Elo`}
+              </span>
+            </span>
           </button>
-        </div>
-      </aside>
+        }
+      />
 
       {/* Main Chess Arena */}
       <main className="flex-1 px-3 sm:px-6 lg:px-8 py-3 sm:py-4 lg:py-6 flex items-center justify-center">
-        <div className="w-full max-w-[1120px] grid grid-cols-1 lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_390px] gap-4 lg:gap-6 items-stretch">
+        <div className="w-full max-w-[1120px] grid grid-cols-1 lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_390px] lg:h-[min(760px,calc(100vh-48px))] gap-4 lg:gap-6 items-stretch">
           {/* Board Column */}
-          <div className="flex flex-col items-center justify-center">
-            <div className="w-full max-w-[min(620px,calc(100vh-175px))] flex flex-col gap-2">
+          <div className="flex flex-col items-center justify-center min-w-0 min-h-0">
+            <div className="w-full max-w-[min(600px,calc(100vh-190px))] flex flex-col gap-2 shrink-0">
               <div className={showEvalBar ? 'pl-9 sm:pl-[42px]' : ''}>
                 <PlayerBar {...getPlayerProps(topColor)} />
               </div>
@@ -2376,6 +2343,20 @@ export default function App() {
             }}
             friendGame={friendGame}
             myFriendColor={myFriendColor}
+            friendMessages={friendMessages}
+            unreadFriendChatCount={unreadFriendChatCount}
+            activeSidebarTab={sidebarTab}
+            onChangeSidebarTab={setSidebarTab}
+            onSendFriendChat={async (text) => {
+              if (!user || !activeFriendCode || !myFriendColor) return;
+              await sendFriendChatMessage(
+                activeFriendCode,
+                user,
+                myFriendColor,
+                text,
+                resolvedPlayerName,
+              );
+            }}
             onCopyInvite={() => {
               if (!friendGame) return;
               const url = `${window.location.origin}${window.location.pathname}?room=${friendGame.code}`;
@@ -2489,6 +2470,15 @@ export default function App() {
         blackName={blackName}
         reviewRunning={reviewRunning}
         reviewSummary={reviewSummary}
+        ratingUpdate={
+          lastRatingUpdate
+            ? {
+                newRating: lastRatingUpdate.newRating,
+                delta: lastRatingUpdate.delta,
+                opponentRating: lastRatingUpdate.opponentRating,
+              }
+            : null
+        }
         onPlayAgain={() => {
           if (mode === 'friend') {
             setShowGameOverModal(false);

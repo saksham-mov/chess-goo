@@ -26,7 +26,7 @@ interface ChessBoardProps {
 
 function squareToCoords(square: string, flipped: boolean): { x: number; y: number } {
   const fileIndex = square.charCodeAt(0) - 97; // a=0..h=7
-  const rankIndex = 8 - parseInt(square[1], 10); // 8=0..1=7
+  const rankIndex = 8 - parseInt(square[1]!, 10); // 8=0..1=7
   const col = flipped ? 7 - fileIndex : fileIndex;
   const row = flipped ? 7 - rankIndex : rankIndex;
   return {
@@ -63,8 +63,7 @@ export function ChessBoard({
   const lastTo = lastMove.length >= 4 ? lastMove.slice(2, 4) : '';
 
   const turnColor: PieceColor = fen.split(' ')[1] === 'b' ? 'b' : 'w';
-  const canMoveNow =
-    interactive && (allowedColor === 'both' || allowedColor === turnColor);
+  const canMoveNow = interactive && (allowedColor === 'both' || allowedColor === turnColor);
 
   const attemptMove = (from: string, to: string) => {
     if (!canMoveNow) return;
@@ -139,7 +138,10 @@ export function ChessBoard({
       : null;
 
   return (
-    <div className="relative w-full aspect-square select-none rounded-lg overflow-hidden border border-zinc-300 dark:border-[#282830] shadow-2xl">
+    <div
+      className="relative w-full aspect-square select-none rounded-lg overflow-hidden border border-input shadow-2xl"
+      style={{ contain: 'layout paint' }}
+    >
       <div
         className="grid grid-cols-8 grid-rows-8 w-full h-full"
         role="grid"
@@ -183,7 +185,7 @@ export function ChessBoard({
                       ? `inset 0 0 0 2px ${CLASSIFICATION_META[moveBadge].bgHex}AA`
                       : undefined,
                 }}
-                className="relative flex items-center justify-center p-[6%] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F97316] cursor-pointer"
+                className="relative w-full h-full overflow-hidden box-border flex items-center justify-center p-[6%] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary cursor-pointer"
               >
                 {isCheck && (
                   <div
@@ -214,11 +216,7 @@ export function ChessBoard({
                 )}
 
                 {cell.piece && (
-                  <div
-                    className={`relative z-10 w-full h-full transition-transform duration-150 ${
-                      isSelected ? 'scale-105' : ''
-                    }`}
-                  >
+                  <div className="relative z-10 w-full h-full">
                     <ChessPieceSvg type={cell.piece.type} color={cell.piece.color} />
                   </div>
                 )}
@@ -271,7 +269,7 @@ export function ChessBoard({
               refY="2.25"
               orient="auto"
             >
-              <polygon points="0 0, 4.5 2.25, 0 4.5" fill="#F97316" />
+              <polygon points="0 0, 4.5 2.25, 0 4.5" fill="var(--primary)" />
             </marker>
           </defs>
           <line
@@ -279,7 +277,7 @@ export function ChessBoard({
             y1={arrowCoords.from.y}
             x2={arrowCoords.to.x}
             y2={arrowCoords.to.y}
-            stroke="#F97316"
+            stroke="var(--primary)"
             strokeWidth="15"
             strokeLinecap="round"
             opacity="0.82"
@@ -290,11 +288,11 @@ export function ChessBoard({
 
       {/* Pawn Promotion Picker Modal */}
       {pendingPromotion && (
-        <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-[#15151A] border border-[#2C2C35] rounded-xl p-4 space-y-2.5 shadow-2xl">
+        <div className="absolute inset-0 z-30 bg-scrim/75 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl p-4 space-y-2.5 shadow-2xl">
             <div className="text-center">
-              <p className="text-xs font-semibold text-white">Promote your pawn</p>
-              <p className="text-[11px] text-[#A1A1AA]">Choose its new piece.</p>
+              <p className="text-xs font-semibold text-foreground">Promote your pawn</p>
+              <p className="text-[11px] text-muted-foreground">Choose its new piece.</p>
             </div>
             <div className="grid grid-cols-4 gap-2">
               {(['q', 'r', 'b', 'n'] as const).map((pieceType) => (
@@ -306,7 +304,7 @@ export function ChessBoard({
                     onMove(pendingPromotion.from, pendingPromotion.to, pieceType);
                     setPendingPromotion(null);
                   }}
-                  className="w-14 h-14 p-2 rounded-lg bg-[#1F1F26] border border-[#32323D] hover:border-[#F97316] hover:bg-[#262630] transition-colors cursor-pointer"
+                  className="w-14 h-14 p-2 rounded-lg bg-secondary border border-border hover:border-primary hover:bg-secondary transition-colors cursor-pointer"
                 >
                   <ChessPieceSvg type={pieceType} color={pendingPromotion.color} />
                 </button>
@@ -315,7 +313,7 @@ export function ChessBoard({
             <button
               type="button"
               onClick={() => setPendingPromotion(null)}
-              className="w-full py-1.5 text-xs text-[#A1A1AA] hover:text-white cursor-pointer"
+              className="w-full py-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             >
               Cancel
             </button>

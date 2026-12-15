@@ -1,12 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Bot, Sliders, Users, X } from 'lucide-react';
 import { createCustomBot, eloFromSkillLevel, loadGameFromPgnOrFen } from '../chess/engine';
-import {
-  BOT_PROFILES,
-  TIME_CONTROLS,
-  type BotProfile,
-  type PieceColor,
-} from '../chess/types';
+import { BOT_PROFILES, TIME_CONTROLS, type BotProfile } from '../chess/types';
 
 interface CustomChallengeModalProps {
   open: boolean;
@@ -15,7 +10,7 @@ interface CustomChallengeModalProps {
     bot: BotProfile;
     side: 'w' | 'b' | 'random';
     timeControlId: string;
-    startingFen?: string;
+    startingFen?: string | undefined;
   }) => void;
   onLaunchFriendChallenge: (config: {
     side: 'w' | 'b' | 'random';
@@ -46,8 +41,7 @@ export function CustomChallengeModal({
 
   if (!open) return null;
 
-  const selectedTc =
-    TIME_CONTROLS.find((t) => t.id === timeControlId) || TIME_CONTROLS[2];
+  const selectedTc = TIME_CONTROLS.find((t) => t.id === timeControlId) || TIME_CONTROLS[2]!;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -77,7 +71,9 @@ export function CustomChallengeModal({
     if (customFen.trim()) {
       const parsed = loadGameFromPgnOrFen(customFen);
       if (!parsed.ok) {
-        setError("That FEN doesn't look valid. Clear the field or check the notation and try again.");
+        setError(
+          "That FEN doesn't look valid. Clear the field or check the notation and try again.",
+        );
         return;
       }
       startingFen = parsed.fen;
@@ -86,7 +82,7 @@ export function CustomChallengeModal({
     const bot =
       selectedBotId === 'custom'
         ? createCustomBot(customSkill, customDepth)
-        : BOT_PROFILES.find((b) => b.id === selectedBotId) || BOT_PROFILES[3];
+        : BOT_PROFILES.find((b) => b.id === selectedBotId) || BOT_PROFILES[3]!;
 
     onLaunchAiChallenge({
       bot,
@@ -99,19 +95,19 @@ export function CustomChallengeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-scrim/30 backdrop-blur-md flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="custom-challenge-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg bg-white dark:bg-[#131317] border border-zinc-200 dark:border-[#282832] rounded-2xl overflow-hidden shadow-2xl"
+        className="w-full max-w-lg glass-solid border rounded-2xl overflow-hidden shadow-2xl"
       >
-        <div className="px-5 py-4 border-b border-zinc-200 dark:border-[#22222A] flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-[#F97316]" />
-            <h2 id="custom-challenge-title" className="font-display text-lg font-bold text-zinc-900 dark:text-white">
+            <Sliders className="w-5 h-5 text-primary" />
+            <h2 id="custom-challenge-title" className="font-display text-lg font-bold text-foreground">
               Build Your Match
             </h2>
           </div>
@@ -119,7 +115,7 @@ export function CustomChallengeModal({
             type="button"
             aria-label="Close Build Your Match"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 dark:text-[#8E8E98] dark:hover:text-white dark:hover:bg-[#1E1E26] cursor-pointer"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -127,12 +123,14 @@ export function CustomChallengeModal({
 
         <div className="p-5 space-y-5">
           {/* Opponent Type */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-zinc-100 border border-zinc-200 dark:bg-[#0D0D10] dark:border-[#24242C]">
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-muted/60 border border-border">
             <button
               type="button"
               onClick={() => setTarget('bot')}
               className={`inline-flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                target === 'bot' ? 'bg-[#F97316] text-black' : 'text-zinc-600 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:text-white'
+                target === 'bot'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <Bot className="w-4 h-4" />
@@ -142,7 +140,9 @@ export function CustomChallengeModal({
               type="button"
               onClick={() => setTarget('friend')}
               className={`inline-flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                target === 'friend' ? 'bg-[#F97316] text-black' : 'text-zinc-600 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:text-white'
+                target === 'friend'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <Users className="w-4 h-4" />
@@ -152,7 +152,7 @@ export function CustomChallengeModal({
 
           {target === 'bot' && (
             <div className="space-y-3">
-              <span className="block text-xs font-semibold text-zinc-600 dark:text-[#A1A1AA]">
+              <span className="block text-xs font-semibold text-muted-foreground">
                 Choose Your Bot
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -163,12 +163,12 @@ export function CustomChallengeModal({
                     onClick={() => setSelectedBotId(bot.id)}
                     className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                       selectedBotId === bot.id
-                        ? 'bg-[#F97316]/15 border-[#F97316] text-zinc-950 dark:text-white'
-                        : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#A1A1AA] dark:hover:text-white'
+                        ? 'bg-primary/15 border-primary text-foreground'
+                        : 'bg-card border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    <div className="text-xs font-bold text-zinc-900 dark:text-white">{bot.name}</div>
-                    <div className="text-[11px] font-mono text-[#EA580C] dark:text-[#FB923C] tabular-nums">
+                    <div className="text-xs font-bold text-foreground">{bot.name}</div>
+                    <div className="text-[11px] font-mono text-primary tabular-nums">
                       {bot.rating} Elo
                     </div>
                   </button>
@@ -178,23 +178,23 @@ export function CustomChallengeModal({
                   onClick={() => setSelectedBotId('custom')}
                   className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                     selectedBotId === 'custom'
-                      ? 'bg-[#F97316]/15 border-[#F97316] text-zinc-950 dark:text-white'
-                      : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:text-zinc-950 dark:bg-[#18181E] dark:border-[#26262E] dark:text-[#A1A1AA] dark:hover:text-white'
+                      ? 'bg-primary/15 border-primary text-foreground'
+                      : 'bg-card border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <div className="text-xs font-bold text-zinc-900 dark:text-white">Custom Bot Settings</div>
-                  <div className="text-[11px] font-mono text-[#EA580C] dark:text-[#FB923C] tabular-nums">
+                  <div className="text-xs font-bold text-foreground">Custom Bot Settings</div>
+                  <div className="text-[11px] font-mono text-primary tabular-nums">
                     {eloFromSkillLevel(customSkill)} Elo
                   </div>
                 </button>
               </div>
 
               {selectedBotId === 'custom' && (
-                <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 dark:bg-[#101014] dark:border-[#24242C] grid grid-cols-2 gap-4">
+                <div className="p-3 rounded-xl bg-muted/60 border border-border grid grid-cols-2 gap-4">
                   <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-zinc-600 dark:text-[#A1A1AA]">
+                    <div className="flex justify-between text-[11px] text-muted-foreground">
                       <span>Skill</span>
-                      <span className="font-mono text-zinc-900 dark:text-white">{customSkill}/20</span>
+                      <span className="font-mono text-foreground">{customSkill}/20</span>
                     </div>
                     <input
                       type="range"
@@ -202,13 +202,13 @@ export function CustomChallengeModal({
                       max={20}
                       value={customSkill}
                       onChange={(e) => setCustomSkill(Number(e.target.value))}
-                      className="w-full accent-[#F97316] cursor-pointer"
+                      className="w-full accent-primary cursor-pointer"
                     />
                   </div>
                   <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-zinc-600 dark:text-[#A1A1AA]">
+                    <div className="flex justify-between text-[11px] text-muted-foreground">
                       <span>Depth</span>
-                      <span className="font-mono text-zinc-900 dark:text-white">d{customDepth}</span>
+                      <span className="font-mono text-foreground">d{customDepth}</span>
                     </div>
                     <input
                       type="range"
@@ -216,7 +216,7 @@ export function CustomChallengeModal({
                       max={18}
                       value={customDepth}
                       onChange={(e) => setCustomDepth(Number(e.target.value))}
-                      className="w-full accent-[#F97316] cursor-pointer"
+                      className="w-full accent-primary cursor-pointer"
                     />
                   </div>
                 </div>
@@ -227,8 +227,10 @@ export function CustomChallengeModal({
           {/* Side & Clock */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-zinc-600 dark:text-[#A1A1AA]">Choose Your Side</span>
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 border border-zinc-200 dark:bg-[#18181E] dark:border-[#26262E]">
+              <span className="block text-xs font-semibold text-muted-foreground">
+                Choose Your Side
+              </span>
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-card border border-border">
                 {(
                   [
                     { id: 'w', label: 'White' },
@@ -242,8 +244,8 @@ export function CustomChallengeModal({
                     onClick={() => setSide(opt.id)}
                     className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                       side === opt.id
-                        ? 'bg-white text-zinc-950 shadow-xs dark:bg-[#282832] dark:text-white'
-                        : 'text-zinc-500 hover:text-zinc-950 dark:text-[#8E8E98] dark:hover:text-white'
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {opt.label}
@@ -253,14 +255,17 @@ export function CustomChallengeModal({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="custom-tc" className="block text-xs font-semibold text-zinc-600 dark:text-[#A1A1AA]">
+              <label
+                htmlFor="custom-tc"
+                className="block text-xs font-semibold text-muted-foreground"
+              >
                 Pick a Time Control
               </label>
               <select
                 id="custom-tc"
                 value={timeControlId}
                 onChange={(e) => setTimeControlId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-zinc-100 border border-zinc-200 text-xs text-zinc-900 dark:bg-[#18181E] dark:border-[#26262E] dark:text-white focus:outline-none focus:border-[#F97316]"
+                className="w-full px-3 py-2.5 rounded-xl bg-card border border-border text-xs text-foreground focus:outline-hidden focus:border-primary"
               >
                 {TIME_CONTROLS.map((tc) => (
                   <option key={tc.id} value={tc.id}>
@@ -273,7 +278,10 @@ export function CustomChallengeModal({
 
           {target === 'bot' && (
             <div className="space-y-1.5">
-              <label htmlFor="custom-fen-input" className="block text-xs font-semibold text-zinc-600 dark:text-[#A1A1AA]">
+              <label
+                htmlFor="custom-fen-input"
+                className="block text-xs font-semibold text-muted-foreground"
+              >
                 Custom Starting Position (optional)
               </label>
               <input
@@ -282,26 +290,26 @@ export function CustomChallengeModal({
                 value={customFen}
                 onChange={(e) => setCustomFen(e.target.value)}
                 placeholder="Leave blank for the classic starting position."
-                className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-300 text-xs font-mono text-zinc-900 placeholder-zinc-400 dark:bg-[#0B0B0D] dark:border-[#26262E] dark:text-white dark:placeholder-[#52525B] focus:outline-none focus:border-[#F97316]"
+                className="w-full px-3 py-2 rounded-xl bg-muted/60 border border-border text-xs font-mono text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:border-primary"
               />
             </div>
           )}
 
-          {error && <p className="text-xs text-red-500 dark:text-[#F87171]">{error}</p>}
+          {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
 
-        <div className="px-5 py-4 border-t border-zinc-200 dark:border-[#22222A] bg-zinc-50 dark:bg-[#101014] flex items-center justify-end gap-2">
+        <div className="px-5 py-4 border-t border-border bg-muted/60 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:text-white cursor-pointer"
+            className="px-4 py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
-            className="px-5 py-2.5 rounded-xl bg-[#F97316] text-black text-xs font-bold hover:bg-[#FB923C] disabled:opacity-60 cursor-pointer"
+            className="px-5 py-2.5 rounded-xl btn-primary text-xs font-bold disabled:opacity-60 cursor-pointer"
           >
             {target === 'friend'
               ? busy

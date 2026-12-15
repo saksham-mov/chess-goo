@@ -221,6 +221,16 @@ export interface FirestoreChessGame {
   updatedAt?: unknown;
 }
 
+export interface FriendChatMessage {
+  id?: string;
+  gameId: string;
+  senderId: string;
+  senderName: string;
+  senderColor: PieceColor;
+  text: string;
+  createdAt?: unknown;
+}
+
 export interface GameHistoryItem {
   id?: string;
   ownerId: string;
@@ -340,4 +350,5 @@ export const BLUEPRINT_LIMITS = {
   PGN_MAX: 8000,
   MOVES_TEXT_MAX: 4000,
   RESULT_REASON_MAX: 60,
+  CHAT_MESSAGE_MAX: 300,
 };

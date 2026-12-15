@@ -10,7 +10,7 @@ interface GameReviewPanelProps {
   reviewProgress: { done: number; total: number };
   onJumpToPly: (ply: number) => void;
   onStartReview: () => void;
-  onPlayBestMove?: (uci: string) => void;
+  onPlayBestMove?: ((uci: string) => void) | undefined;
 }
 
 const DISPLAY_BADGE_TYPES: MoveClassification[] = [
@@ -63,17 +63,15 @@ export function GameReviewPanel({
 
   return (
     <div
-      className="px-4 py-3 border-b border-zinc-200 dark:border-[#22222A] bg-zinc-50 dark:bg-[#101014] space-y-3"
+      className="px-4 py-3 border-b border-border bg-muted/60 space-y-3"
       data-testid="game-review-panel"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-[#F97316]" />
-          <span className="text-xs font-bold text-zinc-900 dark:text-white">
-            Game Replay &amp; Review
-          </span>
+          <Sparkles className="w-4 h-4 text-primary" />
+          <span className="text-xs font-bold text-foreground">Game Replay &amp; Review</span>
           {reviewRunning && (
-            <span className="text-[11px] font-mono text-[#F97316] tabular-nums">
+            <span className="text-[11px] font-mono text-primary tabular-nums">
               {reviewProgress.done}/{reviewProgress.total}
             </span>
           )}
@@ -83,19 +81,17 @@ export function GameReviewPanel({
           <button
             type="button"
             onClick={onStartReview}
-            className="px-2.5 py-1 rounded-md bg-[#F97316] text-black text-[11px] font-bold hover:bg-[#FB923C] transition-colors cursor-pointer"
+            className="px-2.5 py-1 rounded-md btn-primary text-[11px] font-bold cursor-pointer"
           >
-            {hasReviewData && reviewedCount === moves.length
-              ? 'Review Again'
-              : 'Review This Game'}
+            {hasReviewData && reviewedCount === moves.length ? 'Review Again' : 'Review This Game'}
           </button>
         )}
       </div>
 
       {reviewRunning && (
-        <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-[#22222C] overflow-hidden">
+        <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
           <div
-            className="h-full bg-[#F97316] transition-all duration-200"
+            className="h-full bg-primary transition-all duration-200"
             style={{
               width: `${
                 reviewProgress.total > 0
@@ -111,19 +107,15 @@ export function GameReviewPanel({
         <>
           {/* White vs Black Accuracy Scores */}
           <div className="grid grid-cols-2 gap-2">
-            <div className="px-3 py-2 rounded-lg bg-white border border-zinc-200 dark:bg-[#17171D] dark:border-[#26262F] flex items-center justify-between">
-              <span className="text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]">
-                White Accuracy
-              </span>
-              <span className="font-mono text-sm font-bold text-zinc-900 dark:text-white tabular-nums">
+            <div className="px-3 py-2 rounded-lg bg-card border border-border flex items-center justify-between">
+              <span className="text-[11px] font-medium text-muted-foreground">White Accuracy</span>
+              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
                 {summary.whiteAccuracy}%
               </span>
             </div>
-            <div className="px-3 py-2 rounded-lg bg-white border border-zinc-200 dark:bg-[#17171D] dark:border-[#26262F] flex items-center justify-between">
-              <span className="text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]">
-                Black Accuracy
-              </span>
-              <span className="font-mono text-sm font-bold text-[#EA580C] dark:text-[#FB923C] tabular-nums">
+            <div className="px-3 py-2 rounded-lg bg-card border border-border flex items-center justify-between">
+              <span className="text-[11px] font-medium text-muted-foreground">Black Accuracy</span>
+              <span className="font-mono text-sm font-bold text-primary tabular-nums">
                 {summary.blackAccuracy}%
               </span>
             </div>
@@ -131,7 +123,7 @@ export function GameReviewPanel({
 
           {/* Interactive Eval Advantage Sparkline */}
           {summary.evalSeriesCp.length > 2 && (
-            <div className="p-2 rounded-lg bg-white border border-zinc-200 dark:bg-[#141419] dark:border-[#24242C]">
+            <div className="p-2 rounded-lg bg-card border border-border">
               <svg
                 viewBox="0 0 240 44"
                 className="w-full h-11 overflow-visible"
@@ -143,19 +135,18 @@ export function GameReviewPanel({
                   x2="240"
                   y2="22"
                   stroke="currentColor"
-                  className="text-zinc-300 dark:text-[#2E2E38]"
+                  className="text-muted-foreground"
                   strokeDasharray="3 3"
                   strokeWidth="1"
                 />
                 <polyline
                   fill="none"
-                  stroke="#F97316"
+                  stroke="var(--primary)"
                   strokeWidth="2"
                   strokeLinejoin="round"
                   points={summary.evalSeriesCp
                     .map((cp, idx) => {
-                      const x =
-                        (idx / Math.max(1, summary.evalSeriesCp.length - 1)) * 240;
+                      const x = (idx / Math.max(1, summary.evalSeriesCp.length - 1)) * 240;
                       const clamped = Math.max(-700, Math.min(700, cp));
                       const y = 22 - (clamped / 700) * 18;
                       return `${x.toFixed(1)},${y.toFixed(1)}`;
@@ -164,21 +155,13 @@ export function GameReviewPanel({
                 />
                 {viewPly > 0 && viewPly < summary.evalSeriesCp.length && (
                   <circle
-                    cx={
-                      (viewPly / Math.max(1, summary.evalSeriesCp.length - 1)) *
-                      240
-                    }
+                    cx={(viewPly / Math.max(1, summary.evalSeriesCp.length - 1)) * 240}
                     cy={
                       22 -
-                      (Math.max(
-                        -700,
-                        Math.min(700, summary.evalSeriesCp[viewPly]),
-                      ) /
-                        700) *
-                        18
+                      (Math.max(-700, Math.min(700, summary.evalSeriesCp[viewPly]!)) / 700) * 18
                     }
                     r="3.5"
-                    fill="#F97316"
+                    fill="var(--primary)"
                   />
                 )}
               </svg>
@@ -189,22 +172,17 @@ export function GameReviewPanel({
           <div className="grid grid-cols-3 gap-1.5">
             {DISPLAY_BADGE_TYPES.map((type) => {
               const meta = CLASSIFICATION_META[type];
-              const total =
-                summary.whiteCounts[type] + summary.blackCounts[type];
+              const total = summary.whiteCounts[type] + summary.blackCounts[type];
               return (
                 <div
                   key={type}
-                  className="px-2 py-1 rounded-md bg-white border border-zinc-200 dark:bg-[#17171D] dark:border-[#25252E] flex items-center justify-between gap-1 text-[11px]"
+                  className="px-2 py-1 rounded-md bg-card border border-border flex items-center justify-between gap-1 text-[11px]"
                 >
                   <span className="inline-flex items-center gap-1 min-w-0">
                     <MoveSymbolBadge classification={type} size="xs" />
-                    <span className="truncate text-zinc-600 dark:text-[#A1A1AA]">
-                      {meta.label}
-                    </span>
+                    <span className="truncate text-muted-foreground">{meta.label}</span>
                   </span>
-                  <span className="font-mono font-bold text-zinc-900 dark:text-white tabular-nums">
-                    {total}
-                  </span>
+                  <span className="font-mono font-bold text-foreground tabular-nums">{total}</span>
                 </div>
               );
             })}
@@ -214,16 +192,12 @@ export function GameReviewPanel({
 
       {/* Selected Move Review Feedback */}
       {currentMove && currentReview && (
-        <div className="p-2.5 rounded-xl bg-white border border-zinc-200 dark:bg-[#17171D] dark:border-[#2B2B36] space-y-2">
+        <div className="p-2.5 rounded-xl bg-card border border-border space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <MoveSymbolBadge
-                classification={currentReview.classification}
-                size="sm"
-              />
-              <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
-                {currentMove.san} is{' '}
-                {CLASSIFICATION_META[currentReview.classification].label}
+              <MoveSymbolBadge classification={currentReview.classification} size="sm" />
+              <span className="text-xs font-bold text-foreground truncate">
+                {currentMove.san} is {CLASSIFICATION_META[currentReview.classification].label}
               </span>
             </div>
 
@@ -234,16 +208,14 @@ export function GameReviewPanel({
                 <button
                   type="button"
                   onClick={() => onPlayBestMove(currentReview.bestMoveUci)}
-                  className="text-[11px] font-semibold text-[#EA580C] dark:text-[#FB923C] hover:underline shrink-0 cursor-pointer"
+                  className="text-[11px] font-semibold text-primary hover:underline shrink-0 cursor-pointer"
                 >
                   Best move: {currentReview.bestMoveSan}
                 </button>
               )}
           </div>
 
-          <p className="text-xs text-zinc-600 dark:text-[#B4B4BE] leading-snug">
-            {currentReview.coachNote}
-          </p>
+          <p className="text-xs text-muted-foreground leading-snug">{currentReview.coachNote}</p>
 
           {(summary?.whiteCounts.mistake || 0) +
             (summary?.whiteCounts.blunder || 0) +
@@ -253,9 +225,9 @@ export function GameReviewPanel({
             <button
               type="button"
               onClick={findNextMistakePly}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-[#8E8E98] dark:hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
             >
-              <AlertTriangle className="w-3 h-3 text-[#F97316]" />
+              <AlertTriangle className="w-3 h-3 text-primary" />
               Next Key Moment →
             </button>
           )}

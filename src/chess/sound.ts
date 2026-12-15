@@ -1,10 +1,12 @@
 import { chessToSpeech } from './speechNormalizer';
+import { buildChessSoundSamples, type ChessSoundKind } from './woodSamples';
 import type { MoveClassification } from './types';
 
 export type CoachMood = 'default' | 'explanation' | 'encouragement';
 
 class ChessSoundEngine {
   private ctx: AudioContext | null = null;
+  private bufferCache = new Map<string, AudioBuffer>();
   private muted = false;
 
   public setMuted(muted: boolean) {
@@ -33,145 +35,45 @@ class ChessSoundEngine {
     return this.ctx;
   }
 
-  public playMove() {
+  private getWoodBuffer(ctx: AudioContext, kind: ChessSoundKind): AudioBuffer {
+    const cacheKey = `${kind}:${ctx.sampleRate}`;
+    const existing = this.bufferCache.get(cacheKey);
+    if (existing) return existing;
+
+    const samples = buildChessSoundSamples(kind, ctx.sampleRate);
+    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    buffer.copyToChannel(new Float32Array(samples), 0);
+    this.bufferCache.set(cacheKey, buffer);
+    return buffer;
+  }
+
+  private playBuffer(kind: ChessSoundKind) {
     const ctx = this.getContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(165, now);
-    osc.frequency.exponentialRampToValueAtTime(75, now + 0.055);
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    const src = ctx.createBufferSource();
+    src.buffer = this.getWoodBuffer(ctx, kind);
+    src.connect(ctx.destination);
+    src.start(ctx.currentTime);
+  }
+
+  public playMove() {
+    this.playBuffer('move');
   }
 
   public playCapture() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(60, now + 0.08);
-    gain.gain.setValueAtTime(0.2, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.playBuffer('capture');
   }
 
   public playCheck() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(380, now + 0.14);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
+    this.playBuffer('check');
   }
 
-  public playCoachFeedback(classification: MoveClassification) {
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    if (classification === 'brilliant' || classification === 'great') {
-      const freqs = classification === 'brilliant' ? [523.25, 659.25, 783.99] : [493.88, 659.25];
-      freqs.forEach((freq, idx) => {
-        const now = ctx.currentTime + idx * 0.065;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.09, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.2);
-      });
-      return;
-    }
-
-    if (classification === 'best' || classification === 'excellent') {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, now);
-      osc.frequency.exponentialRampToValueAtTime(740, now + 0.09);
-      gain.gain.setValueAtTime(0.075, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.13);
-      return;
-    }
-
-    if (classification === 'inaccuracy' || classification === 'mistake') {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(290, now);
-      osc.frequency.exponentialRampToValueAtTime(215, now + 0.14);
-      gain.gain.setValueAtTime(0.09, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.17);
-      return;
-    }
-
-    if (classification === 'blunder') {
-      [220, 155].forEach((freq, idx) => {
-        const now = ctx.currentTime + idx * 0.09;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(0.075, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.15);
-      });
-    }
+  public playCoachFeedback(_classification: MoveClassification) {
+    // Keep move review quiet — move badges and spoken Coach voice carry feedback without musical distractions.
   }
 
   public playGameOver() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const notes = [330, 440, 554.37];
-    notes.forEach((freq, idx) => {
-      const now = ctx.currentTime + idx * 0.08;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.24);
-    });
+    this.playBuffer('gameover');
   }
 }
 
@@ -360,6 +262,16 @@ class CoachVoiceEngine {
     );
   }
 
+  private hasLoggedFallback = false;
+
+  private notifyFallback(msg: string) {
+    if (!this.hasLoggedFallback) {
+      this.hasLoggedFallback = true;
+      console.info('[coachVoice]', msg);
+    }
+    this.notify(msg);
+  }
+
   public async speak(
     text: string,
     enabled: boolean,
@@ -391,9 +303,7 @@ class CoachVoiceEngine {
       });
 
       if (!response.ok) {
-        const msg = `Kokoro TTS unavailable (${response.status}); showing text only.`;
-        console.warn('[coachVoice]', msg);
-        this.notify(msg);
+        this.notifyFallback(`Coach voice unavailable (${response.status}); showing Coach text only.`);
         return;
       }
 
@@ -401,9 +311,9 @@ class CoachVoiceEngine {
       if (contentType.includes('application/json')) {
         const data = (await response.json()) as TtsStreamEvent;
         if (data.fallbackTextOnly) {
-          const msg = data.error || 'Kokoro voice unavailable; showing text only.';
-          console.warn('[coachVoice]', msg);
-          this.notify(msg);
+          this.notifyFallback(
+            data.error || 'Coach voice unavailable; showing Coach text only.',
+          );
         }
         return;
       }
@@ -433,7 +343,7 @@ class CoachVoiceEngine {
               if (evt.type === 'chunk' && evt.audioBase64) {
                 await this.enqueueWavChunk(evt.audioBase64, generation);
               } else if (evt.type === 'fallback' || evt.type === 'error') {
-                const msg = evt.error || 'Kokoro voice fallback triggered; text shown.';
+                const msg = evt.error || 'Coach voice fallback triggered; text shown.';
                 console.warn('[coachVoice]', msg);
                 this.notify(msg);
               }

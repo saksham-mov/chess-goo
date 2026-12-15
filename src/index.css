@@ -1,25 +1,229 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-glow: var(--primary-glow);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-scrim: var(--scrim);
+  --color-eval-white: var(--eval-white);
+  --color-eval-black: var(--eval-black);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --animate-spin-slow: spin 28s linear infinite;
+  --animate-spin-reverse: spin 40s linear infinite reverse;
+}
+
+/* Light: warm white glass with orange. */
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.968 0.006 70);
+  --foreground: oklch(0.2 0.008 60);
+  --card: oklch(1 0 0 / 0.5);
+  --card-foreground: oklch(0.2 0.008 60);
+  --popover: oklch(0.992 0.003 70);
+  --popover-foreground: oklch(0.2 0.008 60);
+  --primary: oklch(0.66 0.19 45);
+  --primary-foreground: oklch(0.16 0.01 60);
+  --primary-glow: oklch(0.78 0.16 62);
+  --secondary: oklch(0.92 0.008 70 / 0.85);
+  --secondary-foreground: oklch(0.2 0.008 60);
+  --muted: oklch(0.55 0.03 60 / 0.1);
+  --muted-foreground: oklch(0.47 0.012 60);
+  --accent: oklch(0.92 0.05 65);
+  --accent-foreground: oklch(0.3 0.06 45);
+  --destructive: oklch(0.55 0.21 25);
+  --destructive-foreground: oklch(0.99 0.003 70);
+  --warning: oklch(0.72 0.15 75);
+  --scrim: oklch(0.2 0.01 60);
+  --eval-white: oklch(0.96 0.012 80);
+  --eval-black: oklch(0.2 0.008 60);
+  --border: oklch(0.82 0.012 70 / 0.8);
+  --input: oklch(0.74 0.015 70);
+  --ring: oklch(0.66 0.19 45);
+  --glass-tint: oklch(1 0 0 / 0.42);
+  --glass-sheen: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.75) 0%,
+    oklch(1 0 0 / 0.12) 38%,
+    oklch(1 0 0 / 0) 62%,
+    oklch(1 0 0 / 0.35) 100%
+  );
+  --glass-filter: blur(26px) saturate(1.9) brightness(1.04);
+  --glass-border: oklch(1 0 0 / 0.85);
+  --shadow-glass:
+    1.5px 1.5px 0 0 oklch(1 0 0 / 0.95) inset, -1px -1px 0 0 oklch(1 0 0 / 0.5) inset,
+    0 0 22px 0 oklch(1 0 0 / 0.45) inset, 0 0 0 1px oklch(0.6 0.05 55 / 0.16),
+    0 22px 46px -22px oklch(0.4 0.1 50 / 0.5);
+  --shadow-glow: 0 10px 28px -10px oklch(0.66 0.19 45 / 0.7);
+  --gradient-primary: linear-gradient(135deg, oklch(0.76 0.17 60), oklch(0.62 0.21 38));
+  --grid-line: oklch(0.5 0.05 50 / 0.1);
+  --glow-a: oklch(0.82 0.15 62 / 0.7);
+  --glow-b: oklch(0.86 0.09 45 / 0.55);
+  --chart-1: oklch(0.66 0.19 45);
+  --chart-2: oklch(0.78 0.16 62);
+  --chart-3: oklch(0.35 0.01 60);
+  --chart-4: oklch(0.55 0.16 38);
+  --chart-5: oklch(0.6 0.012 60);
+  --sidebar: oklch(0.985 0.003 70);
+  --sidebar-foreground: oklch(0.2 0.008 60);
+  --sidebar-primary: oklch(0.66 0.19 45);
+  --sidebar-primary-foreground: oklch(0.16 0.01 60);
+  --sidebar-accent: oklch(0.94 0.006 70);
+  --sidebar-accent-foreground: oklch(0.2 0.008 60);
+  --sidebar-border: oklch(0.82 0.012 70);
+  --sidebar-ring: oklch(0.66 0.19 45);
+}
+
+/* Dark (default): black glass with an orange reactor glow. */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.13 0.004 60);
+  --foreground: oklch(0.96 0.004 70);
+  --card: oklch(1 0 0 / 0.06);
+  --card-foreground: oklch(0.96 0.004 70);
+  --popover: oklch(0.18 0.005 60);
+  --popover-foreground: oklch(0.96 0.004 70);
+  --primary: oklch(0.72 0.19 48);
+  --primary-foreground: oklch(0.14 0.01 60);
+  --primary-glow: oklch(0.8 0.16 65);
+  --secondary: oklch(1 0 0 / 0.12);
+  --secondary-foreground: oklch(0.96 0.004 70);
+  --muted: oklch(1 0 0 / 0.07);
+  --muted-foreground: oklch(0.7 0.01 70);
+  --accent: oklch(0.32 0.06 50);
+  --accent-foreground: oklch(0.96 0.004 70);
+  --destructive: oklch(0.68 0.2 22);
+  --destructive-foreground: oklch(0.14 0.01 60);
+  --warning: oklch(0.8 0.14 80);
+  --scrim: oklch(0.06 0.003 60);
+  --eval-white: oklch(0.94 0.012 80);
+  --eval-black: oklch(0.2 0.006 60);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.2);
+  --ring: oklch(0.72 0.19 48);
+  --glass-tint: oklch(0.2 0.01 55 / 0.38);
+  --glass-sheen: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.14) 0%,
+    oklch(1 0 0 / 0.03) 36%,
+    oklch(1 0 0 / 0) 64%,
+    oklch(0.8 0.16 60 / 0.07) 100%
+  );
+  --glass-filter: blur(28px) saturate(2) brightness(1.12);
+  --glass-border: oklch(1 0 0 / 0.16);
+  --shadow-glass:
+    1.5px 1.5px 0 0 oklch(1 0 0 / 0.28) inset, -1px -1px 0 0 oklch(1 0 0 / 0.08) inset,
+    0 0 26px 0 oklch(1 0 0 / 0.045) inset, 0 28px 56px -26px oklch(0 0 0 / 0.95);
+  --shadow-glow: 0 0 26px -6px oklch(0.72 0.19 48 / 0.75);
+  --gradient-primary: linear-gradient(135deg, oklch(0.8 0.16 65), oklch(0.66 0.21 40));
+  --grid-line: oklch(0.72 0.19 48 / 0.06);
+  --glow-a: oklch(0.6 0.19 45 / 0.5);
+  --glow-b: oklch(0.5 0.14 60 / 0.34);
+  --sidebar: oklch(0.16 0.005 60);
+  --sidebar-foreground: oklch(0.96 0.004 70);
+  --sidebar-primary: oklch(0.72 0.19 48);
+  --sidebar-primary-foreground: oklch(0.14 0.01 60);
+  --sidebar-accent: oklch(0.22 0.006 60);
+  --sidebar-accent-foreground: oklch(0.96 0.004 70);
+  --sidebar-border: oklch(1 0 0 / 0.1);
+  --sidebar-ring: oklch(0.72 0.19 48);
+}
+
 @layer base {
-  :root {
-    --font-display: 'Outfit', system-ui, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  * {
+    border-color: var(--color-border);
   }
 
-  html,
+  html {
+    background-color: var(--color-background);
+  }
+
   body {
-    font-family: var(--font-sans);
-    background-color: #f7f6f3;
-    color: #18181b;
+    position: relative;
+    min-height: 100vh;
     overflow-x: hidden;
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    background-image:
+      radial-gradient(60rem 40rem at 8% -10%, var(--glow-a), transparent 60%),
+      radial-gradient(50rem 38rem at 100% 10%, var(--glow-b), transparent 62%),
+      radial-gradient(46rem 36rem at 50% 115%, var(--glow-a), transparent 60%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
   }
 
-  html.dark,
-  html.dark body {
-    background-color: #0b0b0d;
-    color: #f5f5f7;
+  /* Blueprint grid behind every screen. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse at 50% 30%, black 20%, transparent 78%);
+  }
+
+  /* Static ambient orange light behind the glass so panels stay rock-steady during captures. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: -12%;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      radial-gradient(22rem 22rem at 28% 34%, var(--glow-a), transparent 70%),
+      radial-gradient(18rem 18rem at 72% 62%, var(--glow-b), transparent 70%);
+    filter: blur(30px);
+  }
+
+  body > * {
+    position: relative;
+    z-index: 1;
   }
 
   h1,
@@ -27,37 +231,189 @@
   h3,
   .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   .font-mono {
-    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--primary) 35%, transparent) transparent;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Liquid glass panel: clear tint, heavy blur, bright rim and a soft sheen. */
+@utility glass {
+  background-color: var(--glass-tint);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  backdrop-filter: var(--glass-filter);
 }
 
-/* Custom minimal scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Denser liquid glass for pop-ups, where text must stay crisp. */
+@utility glass-solid {
+  background-color: color-mix(in oklab, var(--popover) 74%, transparent);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-border);
+  box-shadow:
+    var(--shadow-glass),
+    0 40px 80px -30px oklch(0 0 0 / 0.5);
+  backdrop-filter: blur(40px) saturate(1.9);
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+/* Liquid glass strip for bars and rails. */
+@utility glass-bar {
+  background-color: var(--glass-tint);
+  background-image: var(--glass-sheen);
+  border-color: var(--glass-border);
+  box-shadow: -1px -1px 0 0 oklch(1 0 0 / 0.1) inset;
+  backdrop-filter: var(--glass-filter);
 }
 
-::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
-  border-radius: 3px;
+/* Engineering corner brackets on a panel (needs position: relative). */
+@utility hud-corners {
+  position: relative;
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    border-color: color-mix(in oklab, var(--primary) 70%, transparent);
+    border-style: solid;
+  }
+  &::before {
+    top: 12px;
+    left: 12px;
+    border-width: 1.5px 0 0 1.5px;
+    border-top-left-radius: 4px;
+  }
+  &::after {
+    right: 12px;
+    bottom: 12px;
+    border-width: 0 1.5px 1.5px 0;
+    border-bottom-right-radius: 4px;
+  }
 }
 
-html.dark ::-webkit-scrollbar-thumb {
-  background: #27272e;
+/* Small technical caption. */
+@utility hud-label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #f97316;
+@utility btn-primary {
+  color: var(--primary-foreground);
+  background-image:
+    linear-gradient(180deg, oklch(1 0 0 / 0.38) 0%, oklch(1 0 0 / 0) 48%),
+    var(--gradient-primary);
+  box-shadow:
+    var(--shadow-glow),
+    0 1.5px 0 0 oklch(1 0 0 / 0.6) inset,
+    0 -6px 12px -6px oklch(0.4 0.15 35 / 0.6) inset;
+  transition:
+    transform 0.15s ease,
+    filter 0.15s ease;
+  &:hover {
+    filter: brightness(1.07);
+    transform: translateY(-1px);
+  }
+  &:active {
+    transform: translateY(0);
+  }
+}
+
+@utility text-gradient {
+  background-image: var(--gradient-primary);
+  background-clip: text;
+  color: transparent;
+}
+
+@utility shadow-glow {
+  box-shadow: var(--shadow-glow);
+}
+
+/* Player avatar finishes: orange and black alloys. */
+@utility avatar-arc {
+  background-image: linear-gradient(135deg, oklch(0.8 0.16 65), oklch(0.64 0.21 40));
+  color: oklch(0.14 0.01 60);
+}
+@utility avatar-graphite {
+  background-image: linear-gradient(135deg, oklch(0.3 0.008 60), oklch(0.15 0.005 60));
+  color: oklch(0.74 0.19 50);
+  box-shadow: 0 0 0 1px oklch(0.72 0.19 48 / 0.55) inset;
+}
+@utility avatar-ion {
+  background-image: linear-gradient(135deg, oklch(0.86 0.13 80), oklch(0.74 0.17 58));
+  color: oklch(0.18 0.01 60);
+}
+@utility avatar-titanium {
+  background-image: linear-gradient(135deg, oklch(0.5 0.008 60), oklch(0.32 0.008 60));
+  color: oklch(0.86 0.12 70);
+}
+@utility avatar-plasma {
+  background-image: linear-gradient(135deg, oklch(0.68 0.2 38), oklch(0.48 0.17 30));
+  color: oklch(0.97 0.01 80);
+}
+@utility avatar-deep {
+  background-image: linear-gradient(135deg, oklch(0.24 0.03 45), oklch(0.13 0.01 50));
+  color: oklch(0.8 0.16 65);
+}
+@utility avatar-frost {
+  background-image: linear-gradient(135deg, oklch(0.97 0.01 80), oklch(0.88 0.03 70));
+  color: oklch(0.6 0.2 42);
+  box-shadow: 0 0 0 1px oklch(0.7 0.03 60 / 0.5) inset;
+}
+@utility avatar-signal {
+  background-image: linear-gradient(135deg, oklch(0.76 0.15 75), oklch(0.56 0.14 55));
+  color: oklch(0.16 0.01 60);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin-slow,
+  .animate-spin-reverse {
+    animation: none;
+  }
+}
+
+/* Google's sign-in button themes (fixed by Google's branding guidelines). */
+.google-button {
+  background-color: #ffffff;
+  border: 1px solid #747775;
+  color: #1f1f1f;
+}
+.dark .google-button {
+  background-color: #131314;
+  border-color: #8e918f;
+  color: #e3e3e3;
+}
+
+@keyframes liquid-drift {
+  from {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, 4%, 0) scale(1.12);
+  }
 }

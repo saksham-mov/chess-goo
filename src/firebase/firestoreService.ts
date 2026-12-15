@@ -23,9 +23,11 @@ import {
   normalizeRoomCode,
   sanitizeDisplayName,
 } from '../chess/engine';
+import { calculateEloUpdate, type EloUpdateResult } from '../chess/elo';
 import {
   BLUEPRINT_LIMITS,
   type FirestoreChessGame,
+  type FriendChatMessage,
   type GameHistoryItem,
   type OnboardingAnswers,
   type PieceColor,
@@ -154,23 +156,42 @@ export async function updateUserAvatar(
   }
 }
 
+export async function fetchUserRating(uid: string): Promise<number | null> {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<UserProfile>;
+    return typeof data.rating === 'number' && Number.isFinite(data.rating) ? data.rating : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function recordProfileOutcome(
   user: User,
   outcome: 'win' | 'loss' | 'draw',
-): Promise<void> {
+  opponentRating = 1200,
+): Promise<EloUpdateResult> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   try {
     const profile = await ensureUserProfile(user);
-    const ratingDelta = outcome === 'win' ? 12 : outcome === 'loss' ? -10 : 1;
+    const elo = calculateEloUpdate({
+      playerRating: profile.rating || 1200,
+      opponentRating,
+      outcome,
+      gamesPlayed: profile.gamesPlayed || 0,
+    });
     await updateDoc(ref, {
-      rating: Math.max(100, Math.min(4000, Math.round((profile.rating || 1200) + ratingDelta))),
+      rating: elo.newRating,
       gamesPlayed: (profile.gamesPlayed || 0) + 1,
       wins: (profile.wins || 0) + (outcome === 'win' ? 1 : 0),
       losses: (profile.losses || 0) + (outcome === 'loss' ? 1 : 0),
       draws: (profile.draws || 0) + (outcome === 'draw' ? 1 : 0),
       updatedAt: serverTimestamp(),
     });
+    return elo;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -450,3 +471,59 @@ export async function abortWaitingMatch(code: string): Promise<void> {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+export function subscribeToFriendChat(
+  code: string,
+  onMessages: (messages: FriendChatMessage[]) => void,
+): Unsubscribe {
+  const path = `games/${code}/messages`;
+  const q = query(
+    collection(db, 'games', code, 'messages'),
+    where('gameId', '==', code),
+    orderBy('createdAt', 'asc'),
+    limit(80),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onMessages(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<FriendChatMessage, 'id'>),
+        })),
+      );
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function sendFriendChatMessage(
+  code: string,
+  user: User,
+  senderColor: PieceColor,
+  rawText: string,
+  displayNameOverride?: string,
+): Promise<void> {
+  const cleaned = rawText.trim().replace(/\s+/g, ' ').slice(0, BLUEPRINT_LIMITS.CHAT_MESSAGE_MAX);
+  if (!cleaned) return;
+  const path = `games/${code}/messages`;
+  const senderName = sanitizeDisplayName(
+    displayNameOverride || user.displayName || user.email?.split('@')[0] || 'Player',
+  );
+  try {
+    const payload: Omit<FriendChatMessage, 'id'> = {
+      gameId: code,
+      senderId: user.uid,
+      senderName,
+      senderColor,
+      text: cleaned,
+      createdAt: serverTimestamp(),
+    };
+    await addDoc(collection(db, 'games', code, 'messages'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+

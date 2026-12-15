@@ -127,6 +127,21 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidFriendChatMessage(data) {
+      return data.keys().hasAll([
+        'gameId', 'senderId', 'senderName', 'senderColor', 'text', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'gameId', 'senderId', 'senderName', 'senderColor', 'text', 'createdAt'
+      ]) &&
+      data.gameId is string && data.gameId.size() >= 4 && data.gameId.size() <= 16 && data.gameId.matches('^[A-Z0-9\\-]+$') &&
+      isValidId(data.senderId) &&
+      data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+      data.senderColor in ['w', 'b'] &&
+      data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+      data.createdAt is timestamp;
+    }
+
     // --- Collection: /users/{userId} ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -294,6 +309,37 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // --- Subcollection: /games/{gameId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+          isValidId(gameId) &&
+          isValidId(messageId) &&
+          existing().gameId == gameId &&
+          request.auth.uid in get(/databases/$(database)/documents/games/$(gameId)).data.participantIds;
+
+        allow list: if isSignedIn() &&
+          isValidId(gameId) &&
+          resource.data.gameId == gameId &&
+          request.auth.uid in get(/databases/$(database)/documents/games/$(gameId)).data.participantIds;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(gameId) &&
+          isValidId(messageId) &&
+          isValidFriendChatMessage(incoming()) &&
+          incoming().gameId == gameId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/games/$(gameId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/games/$(gameId)).data.participantIds &&
+          (
+            (incoming().senderColor == 'w' && get(/databases/$(database)/documents/games/$(gameId)).data.whiteId == request.auth.uid) ||
+            (incoming().senderColor == 'b' && get(/databases/$(database)/documents/games/$(gameId)).data.blackId == request.auth.uid)
+          );
+
+        allow update: if false;
+        allow delete: if false;
+      }
     }
   }
 }

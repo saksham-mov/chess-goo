@@ -50,7 +50,7 @@ export function MoveSymbolBadge({
     <span
       title={meta.label}
       aria-label={`Move rated ${meta.label}`}
-      className={`rounded-full inline-flex items-center justify-center font-extrabold shrink-0 shadow-sm border border-black/20 ${sizeClass} ${className}`}
+      className={`rounded-full inline-flex items-center justify-center font-extrabold shrink-0 shadow-sm border border-foreground/20 ${sizeClass} ${className}`}
       style={{
         backgroundColor: meta.bgHex,
         color: meta.textHex,

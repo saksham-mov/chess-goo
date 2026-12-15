@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
@@ -193,11 +193,12 @@ class KokoroWorkerManager {
       this.proc = null;
       const reason = `Kokoro worker exited (code=${code}, signal=${signal})`;
       if (!this.stopping) {
-        this.lastError = reason;
+        this.lastError =
+          'Local Kokoro voice server is unavailable in this environment; showing Coach text only.';
         console.error(`[kokoro] ${reason}`);
       }
       for (const [, handler] of this.pending) {
-        handler.onError(reason);
+        handler.onError(this.lastError || reason);
       }
       this.pending.clear();
     });
@@ -285,6 +286,119 @@ function createGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// Audio transcription and TTS require v1beta (SDK 3.0+ defaults to v1).
+const audioAi: GoogleGenAI | null = process.env.GEMINI_API_KEY?.trim()
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
+
+function mapCoachVoiceToGemini(
+  voiceId: string | undefined,
+  mood: 'default' | 'explanation' | 'encouragement',
+): { voice: 'Charon' | 'Fenrir' | 'Puck'; style: string } {
+  const baseMap: Record<string, { voice: 'Charon' | 'Fenrir' | 'Puck'; style: string }> = {
+    am_michael: {
+      voice: 'Charon',
+      style: 'Warm, friendly, relaxed male club chess coach speaking naturally',
+    },
+    am_fenrir: {
+      voice: 'Fenrir',
+      style: 'Deep, confident, lightly humorous male chess coach',
+    },
+    am_puck: {
+      voice: 'Puck',
+      style: 'Lively, expressive, sharp male chess coach',
+    },
+    am_adam: {
+      voice: 'Charon',
+      style: 'Crisp, articulate, focused male chess coach',
+    },
+    bm_george: {
+      voice: 'Charon',
+      style: 'Classic British male club chess coach, measured and dryly funny',
+    },
+    bm_fable: {
+      voice: 'Puck',
+      style: 'Expressive British male chess coach with engaging club storytelling',
+    },
+    'blend:am_michael+am_fenrir': {
+      voice: 'Fenrir',
+      style: 'Warm, grounded, slightly humorous male club chess coach',
+    },
+  };
+
+  const chosen = (voiceId && baseMap[voiceId]) || baseMap.am_michael;
+  const moodSuffix =
+    mood === 'explanation'
+      ? ', calm steady teaching pace'
+      : mood === 'encouragement'
+        ? ', upbeat encouraging smile'
+        : ', natural conversational rhythm';
+  return {
+    voice: chosen.voice,
+    style: `${chosen.style}${moodSuffix}`,
+  };
+}
+
+async function synthesizeWithGeminiTts(
+  text: string,
+  mood: 'default' | 'explanation' | 'encouragement',
+  voiceOverride?: string,
+  timeoutMs = 12_000,
+): Promise<string> {
+  if (!audioAi) {
+    throw new Error('Gemini API key is not configured for TTS.');
+  }
+  const { voice, style } = mapCoachVoiceToGemini(voiceOverride, mood);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const interaction = await audioAi.interactions.create(
+      {
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-US',
+              voice,
+            },
+          ],
+        },
+        store: false,
+      },
+      { signal: controller.signal },
+    );
+
+    const audioData = interaction.output_audio?.data;
+    if (!audioData) {
+      throw new Error('Gemini Flash TTS returned empty audio output.');
+    }
+    return audioData;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function formatCentipawnsForPrompt(cp: number | null | undefined): string {
   if (typeof cp !== 'number' || Number.isNaN(cp)) return 'unknown';
   if (Math.abs(cp) >= 9000) {
@@ -294,35 +408,49 @@ function formatCentipawnsForPrompt(cp: number | null | undefined): string {
   return `${pawns >= 0 ? '+' : ''}${pawns.toFixed(2)} pawns (positive favors White, negative favors Black)`;
 }
 
+async function callCoachModel(
+  ai: GoogleGenAI,
+  model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
+  prompt: string,
+  timeoutMs = 7500,
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const interaction = await ai.interactions.create(
+      {
+        model,
+        input: prompt,
+        system_instruction: COACH_SYSTEM_PROMPT,
+        generation_config: {
+          thinking_level: model === 'gemini-4-hydrogen' ? 'low' : 'minimal',
+        },
+        store: false,
+      },
+      { signal: controller.signal },
+    );
+    const text = (interaction.output_text || '').trim();
+    if (!text) throw new Error(`Empty response from ${model}`);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function generateCoachWithRetry(
   ai: GoogleGenAI,
   prompt: string,
 ): Promise<string> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction: COACH_SYSTEM_PROMPT,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      const text = (response.text || '').trim();
-      if (text) return text;
-      throw new Error('Empty response from Gemini');
-    } catch (err) {
-      lastErr = err;
-      const status = (err as { status?: number })?.status;
-      if (attempt === 0 && (!status || status >= 500)) {
-        await new Promise((r) => setTimeout(r, 350));
-        continue;
-      }
-      throw err;
+  try {
+    return await callCoachModel(ai, 'gemini-4-hydrogen', prompt, 6500);
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    const isAbort = (err as { name?: string })?.name === 'AbortError';
+    if (isAbort || !status || status === 429 || status >= 500) {
+      return await callCoachModel(ai, 'gemini-3.5-flash-lite', prompt, 6500);
     }
+    throw err;
   }
-  throw lastErr;
 }
 
 async function startServer() {
@@ -333,10 +461,16 @@ async function startServer() {
   kokoroManager.start();
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    const ttsProvider = audioAi
+      ? 'gemini-3.8-flash-lite-tts'
+      : kokoroManager.isReady()
+        ? 'kokoro'
+        : 'none';
     res.json({
       ok: true,
-      ttsReady: kokoroManager.isReady(),
-      ttsError: kokoroManager.getError(),
+      ttsReady: Boolean(audioAi) || kokoroManager.isReady(),
+      ttsProvider,
+      ttsError: audioAi ? null : kokoroManager.getError(),
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
       voiceConfig: readVoiceConfig(),
     });
@@ -383,6 +517,8 @@ async function startServer() {
   });
 
   // Stream synthesized 24kHz mono WAV audio chunk-by-chunk as NDJSON lines
+  // Uses Gemini Flash TTS (`gemini-3.8-flash-lite-tts`) first when GEMINI_API_KEY is available,
+  // with seamless local Kokoro fallback and safe text-only fallback on failure.
   app.post('/api/tts', async (req: Request, res: Response) => {
     const body = (req.body || {}) as {
       text?: string;
@@ -391,21 +527,13 @@ async function startServer() {
     };
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     const mood = body.mood || 'default';
-    const voiceOverride = typeof body.voice === 'string' && body.voice.trim() ? body.voice.trim() : undefined;
+    const voiceOverride =
+      typeof body.voice === 'string' && body.voice.trim()
+        ? body.voice.trim()
+        : readVoiceConfig().voice;
 
     if (!text) {
       res.status(400).json({ error: 'Missing text for speech synthesis.' });
-      return;
-    }
-
-    if (!kokoroManager.isReady()) {
-      const errMsg = kokoroManager.getError() || 'Kokoro TTS is unavailable right now.';
-      console.error('[tts] Fallback to text-only:', errMsg);
-      res.status(200).json({
-        fallbackTextOnly: true,
-        error: errMsg,
-        text,
-      });
       return;
     }
 
@@ -415,6 +543,54 @@ async function startServer() {
         clientClosed = true;
       }
     });
+
+    if (audioAi) {
+      try {
+        const audioBase64 = await synthesizeWithGeminiTts(text, mood, voiceOverride);
+        if (clientClosed || res.writableEnded) return;
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders?.();
+        res.write(
+          JSON.stringify({
+            type: 'chunk',
+            index: 0,
+            text,
+            audioBase64,
+            sampleRate: 24000,
+            provider: 'gemini-3.8-flash-lite-tts',
+          }) + '\n',
+        );
+        res.write(JSON.stringify({ type: 'done', chunks: 1 }) + '\n');
+        res.end();
+        return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Gemini TTS error';
+        console.warn('[tts] Gemini Flash TTS failed, checking local fallback:', message);
+        if (!kokoroManager.isReady()) {
+          if (!clientClosed && !res.writableEnded) {
+            res.status(200).json({
+              fallbackTextOnly: true,
+              error: `Coach voice unavailable right now (${message}); showing text only.`,
+              text,
+            });
+          }
+          return;
+        }
+      }
+    }
+
+    if (!kokoroManager.isReady()) {
+      const errMsg = kokoroManager.getError() || 'Coach voice TTS is unavailable right now.';
+      console.error('[tts] Fallback to text-only:', errMsg);
+      res.status(200).json({
+        fallbackTextOnly: true,
+        error: errMsg,
+        text,
+      });
+      return;
+    }
 
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -432,7 +608,7 @@ async function startServer() {
         res.end();
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown Kokoro error';
+      const message = err instanceof Error ? err.message : 'Unknown TTS error';
       console.error('[tts] Synthesis error (text-only fallback):', message);
       if (!clientClosed && !res.writableEnded) {
         res.write(JSON.stringify({ type: 'fallback', fallbackTextOnly: true, error: message, text }) + '\n');

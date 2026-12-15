@@ -1,5 +1,9 @@
 import unittest
-import chess
+
+try:
+    import chess
+except ImportError:
+    chess = None  # type: ignore
 
 from chess_speech import chess_to_speech, split_speech_chunks, validate_spoken_move
 
@@ -62,6 +66,7 @@ class TestChessToSpeech(unittest.TestCase):
             self.assertLessEqual(len(chunk.split()), 25)
 
 
+@unittest.skipIf(chess is None, "python-chess not installed")
 class TestVoiceInputSafety(unittest.TestCase):
     def test_legal_spoken_move(self):
         start_fen = chess.STARTING_FEN

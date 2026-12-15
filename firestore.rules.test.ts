@@ -56,3 +56,10 @@ test('TypeScript sanitization matches firebase-blueprint.json bounds', () => {
   assert.equal(isValidRoomCode('bad code!'), false);
 });
 
+test('firestore.rules secures friend match chat messages subcollection', () => {
+  assert.match(rulesSource, /function isValidFriendChatMessage\(data\)/);
+  assert.match(rulesSource, /match \/messages\/\{messageId\}/);
+  assert.match(rulesSource, /incoming\(\)\.senderId == request\.auth\.uid/);
+  assert.match(rulesSource, /data\.text is string && data\.text\.size\(\) >= 1 && data\.text\.size\(\) <= 300/);
+  assert.match(rulesSource, /allow update: if false;\s*allow delete: if false;/);
+});
